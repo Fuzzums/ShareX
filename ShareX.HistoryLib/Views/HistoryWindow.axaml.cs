@@ -34,6 +34,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using ShareX.AvaloniaUI.Imaging;
 using ShareX.AvaloniaUI.Theming;
 using ShareX.HelpersLib;
 using ShareX.HistoryLib.Localization;
@@ -43,6 +44,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -61,6 +63,9 @@ public partial class HistoryWindow : Window
     private CancellationTokenSource? _previewCancellation;
     private CancellationTokenSource? _filterCancellation;
     private Bitmap? _previewBitmap;
+    private string? _previewVideoPath;
+    private Bitmap? _videoHoverFrame;
+    private int _videoHoverVersion;
     private bool _suppressFilterChanges;
     private int _filterVersion;
     private HistoryItem? _editingItem;
@@ -140,6 +145,7 @@ public partial class HistoryWindow : Window
         _previewCancellation?.Dispose();
         _filterCancellation?.Cancel();
         _filterCancellation?.Dispose();
+        StopVideoHover();
         _previewBitmap?.Dispose();
     }
 
@@ -417,9 +423,12 @@ public partial class HistoryWindow : Window
         _previewCancellation = new CancellationTokenSource();
         CancellationToken token = _previewCancellation.Token;
 
+        StopVideoHover();
+        _previewVideoPath = null;
         Bitmap? oldBitmap = _previewBitmap;
         _previewBitmap = null;
         PreviewImage.Source = null;
+        PreviewPlayIcon.IsVisible = false;
         oldBitmap?.Dispose();
 
         PreviewContent.IsVisible = item != null;
@@ -434,11 +443,17 @@ public partial class HistoryWindow : Window
 
         string? imageSource = null;
         bool localFile = false;
+        bool video = false;
 
         if (!string.IsNullOrWhiteSpace(item.FilePath) && File.Exists(item.FilePath) && FileHelpers.IsImageFile(item.FilePath))
         {
             imageSource = item.FilePath;
             localFile = true;
+        }
+        else if (!string.IsNullOrWhiteSpace(item.FilePath) && File.Exists(item.FilePath) && FileHelpers.IsVideoFile(item.FilePath))
+        {
+            imageSource = item.FilePath;
+            video = true;
         }
         else if (!string.IsNullOrWhiteSpace(item.URL) && FileHelpers.IsImageFile(item.URL))
         {
@@ -452,8 +467,13 @@ public partial class HistoryWindow : Window
 
         try
         {
-            Bitmap bitmap;
-            if (localFile)
+            Bitmap? bitmap;
+            if (video)
+            {
+                bitmap = await Task.Run(() => LoadVideoThumbnail(imageSource), token);
+                if (bitmap == null) return;
+            }
+            else if (localFile)
             {
                 bitmap = await Task.Run(() => new Bitmap(imageSource), token);
             }
@@ -475,7 +495,9 @@ public partial class HistoryWindow : Window
 
             _previewBitmap = bitmap;
             PreviewImage.Source = bitmap;
+            PreviewPlayIcon.IsVisible = video;
             PreviewUnavailable.IsVisible = false;
+            if (video) _previewVideoPath = imageSource;
         }
         catch (OperationCanceledException)
         {
@@ -484,6 +506,65 @@ public partial class HistoryWindow : Window
         {
             DebugHelper.WriteException(ex);
         }
+    }
+
+    /// <summary>The video frame File Explorer shows; null when Windows has no codec for the format.</summary>
+    private static Bitmap? LoadVideoThumbnail(string filePath)
+    {
+        const int size = 1024;
+        try
+        {
+            using SkiaSharp.SKBitmap? thumbnail = NativeMethods.GetFileThumbnail(filePath, new System.Drawing.Size(size, size), thumbnailOnly: true);
+            return thumbnail == null ? null : BitmapConversionHelpers.CreatePreview(thumbnail, new PixelSize(size, size));
+        }
+        catch (COMException)
+        {
+            return null;
+        }
+    }
+
+    // Plays the start of the previewed video over its still frame while the pointer is on it.
+    private async void OnPreviewPointerEntered(object? sender, PointerEventArgs e)
+    {
+        string? filePath = _previewVideoPath;
+        string? ffmpegPath = _services.FFmpegPath?.Invoke();
+        if (filePath == null || _previewBitmap == null || string.IsNullOrEmpty(ffmpegPath) || !File.Exists(ffmpegPath)) return;
+
+        // Decode at the size the preview is shown, not the full video size.
+        PixelSize still = _previewBitmap.PixelSize;
+        double scale = Math.Min(1, Math.Min(PreviewContent.Bounds.Width * RenderScaling / still.Width,
+            PreviewContent.Bounds.Height * RenderScaling / still.Height));
+        PixelSize size = new(Math.Max(1, (int)Math.Round(still.Width * scale)), Math.Max(1, (int)Math.Round(still.Height * scale)));
+
+        StopVideoHover();
+        int version = _videoHoverVersion;
+        try
+        {
+            await VideoHoverPreview.PlayAsync(ffmpegPath, filePath, size, () => version == _videoHoverVersion, frame =>
+            {
+                Bitmap? oldFrame = _videoHoverFrame;
+                _videoHoverFrame = frame;
+                PreviewImage.Source = frame;
+                PreviewPlayIcon.IsVisible = false;
+                oldFrame?.Dispose();
+            });
+        }
+        catch (Exception ex)
+        {
+            DebugHelper.WriteException(ex);
+        }
+    }
+
+    private void OnPreviewPointerExited(object? sender, PointerEventArgs e) => StopVideoHover();
+
+    private void StopVideoHover()
+    {
+        _videoHoverVersion++;
+        if (_videoHoverFrame == null) return;
+        PreviewImage.Source = _previewBitmap;
+        PreviewPlayIcon.IsVisible = _previewVideoPath != null;
+        _videoHoverFrame.Dispose();
+        _videoHoverFrame = null;
     }
 
     private HistoryItem[] GetSelectedItems() =>
@@ -1092,7 +1173,10 @@ public partial class HistoryWindow : Window
     private void OnShowPreviewClick(object? sender, RoutedEventArgs e) => ShowSelectedImage();
     private void OnPreviewPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) ShowSelectedImage();
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        HistoryItem? item = GetPrimaryItem();
+        if (item != null && File.Exists(item.FilePath) && FileHelpers.IsVideoFile(item.FilePath)) FileHelpers.OpenFile(item.FilePath);
+        else ShowSelectedImage();
     }
     private void ShowSelectedImage()
     {

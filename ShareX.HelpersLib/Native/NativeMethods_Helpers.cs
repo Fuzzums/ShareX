@@ -559,7 +559,8 @@ namespace ShareX.HelpersLib
             return icon;
         }
 
-        public static SkiaSharp.SKBitmap GetFileThumbnail(string filePath, Size thumbnailSize)
+        /// <param name="thumbnailOnly">When true, fails instead of returning the file type icon if Windows can't make a thumbnail.</param>
+        public static SkiaSharp.SKBitmap GetFileThumbnail(string filePath, Size thumbnailSize, bool thumbnailOnly = false)
         {
             Guid guid = typeof(IShellItemImageFactory).GUID;
             IShellItemImageFactory imageFactory = null;
@@ -569,7 +570,7 @@ namespace ShareX.HelpersLib
             {
                 SHCreateItemFromParsingName(filePath, IntPtr.Zero, guid, out imageFactory);
                 SIZE size = new SIZE(thumbnailSize.Width, thumbnailSize.Height);
-                imageFactory.GetImage(size, SIIGBF.SIIGBF_RESIZETOFIT, out hbitmap);
+                imageFactory.GetImage(size, thumbnailOnly ? SIIGBF.SIIGBF_THUMBNAILONLY : SIIGBF.SIIGBF_RESIZETOFIT, out hbitmap);
                 return hbitmap != IntPtr.Zero ? WindowsImageInterop.FromHBitmap(hbitmap) : null;
             }
             finally

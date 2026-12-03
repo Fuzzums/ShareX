@@ -42,4 +42,6 @@ public sealed class HistoryWindowServices
     public Action<string>? AnalyzeImage { get; init; }
     public Action<string, Window>? ShowImage { get; init; }
     public Action<IReadOnlyList<string>, int, Window>? ShowImages { get; init; }
+    /// <summary>Path of ffmpeg.exe, used to play videos in the preview while the pointer is over them.</summary>
+    public Func<string?>? FFmpegPath { get; init; }
 }

@@ -938,7 +938,8 @@ namespace ShareX
                     PinToScreen = filePath => PinToScreen(filePath),
                     AnalyzeImage = filePath => AnalyzeImage(filePath),
                     ShowImage = ImageViewerWindowIntegration.ShowImage,
-                    ShowImages = ImageViewerWindowIntegration.ShowImage
+                    ShowImages = ImageViewerWindowIntegration.ShowImage,
+                    FFmpegPath = () => TaskSettings.GetDefaultTaskSettings().CaptureSettings.FFmpegOptions.FFmpegPath
                 });
         }
 

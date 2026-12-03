@@ -462,13 +462,31 @@
                                             CornerRadius="4"
                                             ClipToBounds="True"
                                             Cursor="Hand"
-                                            PointerPressed="OnPreviewPointerPressed">
+                                            PointerPressed="OnPreviewPointerPressed"
+                                            PointerEntered="OnPreviewPointerEntered"
+                                            PointerExited="OnPreviewPointerExited">
                                         <Grid>
                                             <Image x:Name="PreviewImage"
                                                    Stretch="Uniform"
                                                    StretchDirection="DownOnly"
                                                    HorizontalAlignment="Center"
                                                    VerticalAlignment="Center"/>
+                                            <Border x:Name="PreviewPlayIcon"
+                                                    IsVisible="False"
+                                                    Width="50"
+                                                    Height="50"
+                                                    Background="#B8181818"
+                                                    CornerRadius="25"
+                                                    HorizontalAlignment="Center"
+                                                    VerticalAlignment="Center"
+                                                    IsHitTestVisible="False">
+                                                <controls:IconPresenter Icon="{x:Static icons:AppIcons.Play}"
+                                                                        Foreground="#A9A9A9"
+                                                                        FontSize="18"
+                                                                        Width="18"
+                                                                        HorizontalAlignment="Center"
+                                                                        VerticalAlignment="Center"/>
+                                            </Border>
                                             <StackPanel x:Name="PreviewUnavailable"
                                                         HorizontalAlignment="Center"
                                                         VerticalAlignment="Center"
